@@ -1,0 +1,58 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+[x-cloak] {
+    display: none !important;
+}
+
+[wire\:loading] {
+    display: none;
+}
+
+.msg-bubble-inbound,
+.msg-bubble.inbound {
+    background-color: #FAF6EE !important;
+    border: 1px solid #E4DFD3 !important;
+}
+
+.msg-bubble-outbound,
+.msg-bubble.outbound {
+    background-color: #d9fdd3 !important;
+    border: 1px solid rgba(184, 230, 165, 0.8) !important;
+}
+
+/* Bulletproof Toggle Switch */
+.wbc-toggle-track {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    height: 1.5rem;
+    width: 2.75rem;
+    flex-shrink: 0;
+    cursor: pointer;
+    border-radius: 9999px;
+    padding: 2px;
+    transition: background-color 0.2s ease-in-out;
+}
+.wbc-toggle-track.is-active {
+    background-color: #00A884 !important;
+}
+.wbc-toggle-track.is-inactive {
+    background-color: #E5E7EB !important;
+}
+.wbc-toggle-knob {
+    pointer-events: none;
+    display: inline-block;
+    height: 1.25rem;
+    width: 1.25rem;
+    border-radius: 9999px;
+    background-color: #ffffff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+    transition: transform 0.2s ease-in-out;
+    transform: translateX(0);
+}
+.wbc-toggle-track.is-active .wbc-toggle-knob,
+.wbc-toggle-knob.is-active {
+    transform: translateX(20px) !important;
+}

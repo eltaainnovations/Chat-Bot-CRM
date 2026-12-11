@@ -1,0 +1,101 @@
+<?php
+
+namespace App\Events;
+
+use App\Models\Conversation;
+use App\Models\Message;
+use App\Models\User;
+use App\Support\BroadcastChannel;
+use Illuminate\Broadcasting\InteractsWithSockets;
+use Illuminate\Broadcasting\PresenceChannel;
+use Illuminate\Broadcasting\PrivateChannel;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
+use Illuminate\Foundation\Events\Dispatchable;
+use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Cache;
+
+class MessageReceived implements ShouldBroadcastNow
+{
+    use Dispatchable, InteractsWithSockets, SerializesModels;
+
+    public function __construct(public Message $message)
+    {
+    $this->message->load(['sender', 'conversation', 'conversation.contact', 'conversation.assignedUsers']);
+    }
+
+    public function broadcastOn(): array
+    {
+        $channels = [
+            new PresenceChannel(BroadcastChannel::name('chat.' . $this->message->conversation_id)),
+        ];
+
+        $conversation = $this->message->conversation;
+
+        $adminIds = Cache::remember('broadcast_admin_ids', 60, function () {
+            return User::role('Super Admin')->pluck('id');
+        });
+
+        foreach ($adminIds as $adminId) {
+            $channels[] = new PrivateChannel(BroadcastChannel::name('user.' . $adminId . '.inbox'));
+        }
+
+        if ($conversation) {
+            $assignedIds = collect();
+
+            if ($conversation->claimed_by) {
+                $assignedIds->push($conversation->claimed_by);
+            }
+
+            foreach ($conversation->assignedUsers as $assignedUser) {
+                $assignedIds->push($assignedUser->id);
+            }
+
+            if ($conversation->visibility_mode === Conversation::VISIBILITY_SHARED) {
+                $allTeamIds = Cache::remember('broadcast_all_user_ids', 60, function () {
+                    return User::all()->pluck('id');
+                });
+                foreach ($allTeamIds as $teamUserId) {
+                    $assignedIds->push($teamUserId);
+                }
+            }
+
+            foreach ($assignedIds->unique() as $userId) {
+                if ($adminIds->contains($userId)) {
+                    continue;
+                }
+                $channels[] = new PrivateChannel(BroadcastChannel::name('user.' . $userId . '.inbox'));
+            }
+        }
+
+        return $channels;
+    }
+
+    public function broadcastAs(): string
+    {
+        return 'message.received';
+    }
+
+    public function broadcastWith(): array
+{
+    $conversation = $this->message->conversation;
+    $contact = $conversation?->contact;
+
+    return [
+        'id'                  => $this->message->id,
+        'conversation_id'     => $this->message->conversation_id,
+        'body'                => $this->message->body,
+        'type'                => $this->message->type,
+        'media_id'            => $this->message->media_id ?? null,
+        'sender_id'           => $this->message->sender_id,
+        'is_internal'         => $this->message->is_internal,
+        'created_at'          => $this->message->created_at->toISOString(),
+        'sender'              => $this->message->sender,
+        'group_sender_phone'  => $this->message->group_sender_phone ?? null,
+        'group_sender_name'   => $this->message->group_sender_name  ?? null,
+        'is_group'            => $conversation->is_group ?? false,
+        'group_name'          => $conversation->group_name ?? null,
+        'contact_name'        => $contact->name ?? $contact->phone ?? null,
+        'filename'            => $this->message->meta_json['filename'] ?? null,
+    ];
+}
+}

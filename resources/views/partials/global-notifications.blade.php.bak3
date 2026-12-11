@@ -1,0 +1,241 @@
+{{-- resources/views/partials/global-notifications.blade.php --}}
+@auth
+<script>
+    if ('Notification' in window && Notification.permission === 'default') {
+        var requestNotificationPermission = function() {
+            Notification.requestPermission();
+            document.removeEventListener('click', requestNotificationPermission);
+        };
+        document.addEventListener('click', requestNotificationPermission);
+    }
+
+    function waStripMarkdown(text) {
+        if (!text) return text;
+        text = text.replace(/```([^`\n]+?)```/g, '$1');
+        text = text.replace(/(?<!\*)\*(?!\s)([^\*\n]+?)(?<!\s)\*(?!\*)/g, '$1');
+        text = text.replace(/(?<!_)_(?!\s)([^_\n]+?)(?<!\s)_(?!_)/g, '$1');
+        text = text.replace(/(?<!~)~(?!\s)([^~\n]+?)(?<!\s)~(?!~)/g, '$1');
+        return text;
+    }
+
+    function buildNotificationBody(e) {
+        var typeLabels = {
+            image: '📷 Photo',
+            video: '🎥 Video',
+            audio: '🎵 Audio',
+            document: '📄 Document',
+            sticker: '💟 Sticker',
+            poll: '📊 Poll',
+            buttons: '🔘 Button message',
+            list: '📋 List message',
+            carousel: '🖼️ Carousel',
+            location: '📍 Location',
+            contact: '👤 Contact',
+        };
+        if (e.type === 'document' && e.filename) return '📄 ' + e.filename;
+        if (e.type && e.type !== 'text' && typeLabels[e.type]) return typeLabels[e.type];
+        return waStripMarkdown(e.body ?? 'You have a new WhatsApp message');
+    }
+
+    function notifyNewMessage(title, body, chatId) {
+        if (document.visibilityState === 'visible' && document.hasFocus()) return;
+        if (!('Notification' in window) || Notification.permission !== 'granted') return;
+        try {
+            var n = new Notification(title, {
+                body: body,
+                icon: '/favicon.ico',
+                tag: 'chat-' + chatId + '-' + Date.now()
+            });
+            n.onclick = function() {
+
+                window.focus();
+                openConversation(chatId);
+                window.dispatchEvent(new CustomEvent('open-chat', {
+                    detail: {
+                        chatId: chatId
+                    }
+                }));
+                n.close();
+            };
+        } catch (err) {
+            console.error('[notifyNewMessage] error:', err);
+        }
+    }
+
+    window.addEventListener('open-chat', function(e) {
+        var chatId = e.detail?.chatId;
+        if (!chatId) return;
+        openConversation(chatId);
+        var inbox = window.Livewire && window.Livewire.all().find(c => c.name === 'inbox');
+        if (inbox) {
+            try {
+                inbox.$wire.selectConversation(chatId);
+            } catch (err) {}
+        } else {
+            window.location.href = '/chat?open=' + chatId;
+        }
+    });
+
+    (function() {
+        var _subscribed = false;
+        var _userId = {
+            {
+                auth() - > id()
+            }
+        };
+
+        function openConversation(chatId) {
+            var inbox = window.Livewire && window.Livewire.all().find(c => c.name === 'inbox');
+            if (inbox) {
+                try {
+                    inbox.$wire.selectConversation(chatId);
+                    return;
+                } catch (err) {}
+            }
+            window.location.href = '/chat?open=' + chatId;
+        }
+
+        function updateInboxBadgeDOM(conversationId, unreadCount, previewText) {
+            if (!conversationId) return;
+
+            var item = document.querySelector('[wire\\:key="conv-' + conversationId + '"]');
+            if (!item) return;
+
+            // ── 1. Update unread badge ────────────────────────────────────
+            var badge = item.querySelector('[data-unread-badge]');
+
+            if (unreadCount && unreadCount > 0) {
+                var label = unreadCount > 99 ? '99+' : unreadCount;
+                if (badge) {
+                    badge.textContent = label;
+                    badge.classList.remove('hidden');
+                } else {
+                    badge = document.createElement('span');
+                    badge.setAttribute('data-unread-badge', '');
+                    badge.className = 'group-hover:hidden inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 bg-[#25D366] text-white text-[10px] font-bold rounded-full leading-none';
+                    badge.textContent = label;
+                    var metaDiv = item.querySelector('[data-conv-meta]');
+                    if (!metaDiv) {
+                        metaDiv = item.querySelector('.tz-conv-time')?.parentElement;
+                    }
+                    if (metaDiv) {
+                        var btn = metaDiv.querySelector('button');
+                        btn ? metaDiv.insertBefore(badge, btn) : metaDiv.appendChild(badge);
+                    }
+                }
+
+                // ── 2. Bold the preview text when unread ─────────────────
+                var previewEl = item.querySelector('[data-conv-preview]');
+                if (previewEl) {
+                    previewEl.classList.add('font-bold', 'text-gray-900');
+                    previewEl.classList.remove('text-gray-400');
+                }
+
+            } else if (badge) {
+                badge.classList.add('hidden');
+            }
+
+            // ── 3. Update the preview text itself (last message snippet) ───
+            if (previewText) {
+                var previewTextEl = item.querySelector('[data-conv-preview]');
+                if (previewTextEl) {
+                    previewTextEl.textContent = previewText;
+                }
+            }
+
+            // ── 4. Move conversation to top of list ───────────────────────
+            var list = item.parentElement;
+            if (list && list.firstElementChild !== item) {
+                list.prepend(item);
+            }
+        }
+
+        function refreshInbox(conversationId, unreadCount, previewText) {
+            // Instantly update badge + preview + reorder in DOM (no Livewire round-trip)
+            updateInboxBadgeDOM(conversationId, unreadCount, previewText);
+
+            if (!window.Livewire) return;
+            window.Livewire.all().forEach(function(c) {
+                if (c.name !== 'inbox') return;
+                try {
+                    var activeId = c.$wire.activeConversationId;
+                    if (conversationId && activeId && parseInt(activeId, 10) === parseInt(conversationId, 10)) {
+                        c.$wire.onNewMessage();
+                    } else {
+                        c.$wire.onBackgroundMessage(conversationId);
+                    }
+                } catch (e) {}
+            });
+        }
+
+        function subscribeUserInbox() {
+            if (_subscribed || !_userId) return;
+            _subscribed = true;
+
+            var channelName = (window.__broadcastTenant || 'app') + '.user.' + _userId + '.inbox';
+            var channel = window.Echo.private(channelName);
+
+            channel
+                .listen('.message.received', function(e) {
+    refreshInbox(e.conversation_id, e.unread_count, buildNotificationBody(e));
+    if (e.sender_id) return; // our own outbound — never notify
+    var notifTitle = e.is_group ? (e.group_name ?? 'Group message') : (e.contact_name ?? 'New message');
+    var notifBody = buildNotificationBody(e);
+    if (e.is_group && e.group_sender_name) notifBody = e.group_sender_name + ': ' + notifBody;
+    notifyNewMessage(notifTitle, notifBody, e.conversation_id);
+    window.Toast?.info?.(notifBody, {
+        title: notifTitle,
+        onClick: () => openConversation(e.conversation_id)
+    });
+})
+                .listen('.message.sent', function(e) {
+                    refreshInbox(e.conversation_id, undefined, e.body);
+                })
+                .listen('.message.status', function(e) {
+                    var tickEl = document.querySelector('[data-msg-tick="' + e.id + '"]');
+                    if (!tickEl) return;
+                    var svgSent = '<svg class="w-[14px] h-[14px] text-gray-400 flex-shrink-0" viewBox="0 0 18 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6l3.5 3.5L12 1"/></svg>';
+                    var svgDelivered = '<svg class="w-[14px] h-[14px] text-gray-400 flex-shrink-0" viewBox="0 0 18 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6l3.5 3.5L12 1"/><path d="M5 6l3.5 3.5L16 1"/></svg>';
+                    var svgRead = '<svg class="w-[14px] h-[14px] text-[#53bdeb] flex-shrink-0" viewBox="0 0 18 11" fill="currentColor"><path d="M1 6l3.5 3.5L12 1"/><path d="M5 6l3.5 3.5L16 1" opacity="0.9"/></svg>';
+                    var svgFailed = '<svg class="w-[14px] h-[14px] text-red-500 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>';
+                    var svgSending = '<svg class="w-[14px] h-[14px] text-gray-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+                    var map = {
+                        sent: svgSent,
+                        delivered: svgDelivered,
+                        read: svgRead,
+                        failed: svgFailed,
+                        sending: svgSending
+                    };
+                    if (map[e.status]) tickEl.innerHTML = map[e.status];
+                })
+                .error(function(err) {
+                    console.error('[UserInbox] auth error:', err);
+                });
+        }
+
+        function attachWhenReady() {
+            if (!_userId || !window.Echo) {
+                setTimeout(attachWhenReady, 100);
+                return;
+            }
+            var pusherConn = window.Echo.connector?.pusher?.connection;
+            if (!pusherConn) {
+                setTimeout(attachWhenReady, 100);
+                return;
+            }
+
+            if (pusherConn.state === 'connected') {
+                subscribeUserInbox();
+            } else {
+                pusherConn.bind('connected', function onReady() {
+                    pusherConn.unbind('connected', onReady);
+                    subscribeUserInbox();
+                });
+            }
+        }
+
+        document.addEventListener('livewire:init', attachWhenReady);
+        if (window.Livewire) attachWhenReady();
+    })();
+</script>
+@endauth
